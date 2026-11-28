@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="mn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Үнэгүй зээлийн тооцоолуур: аннуитет ба тэнцүү үндсэн төлбөр, сарын төлбөр, нийт хүү. Өгөгдөл хадгалахгүй, интернетэд илгээхгүй. Санхүүгийн зөвлөгөө биш.">
+<title>Зээлийн тооцоолуур</title>
+<style>
+  :root { --bg:#fff; --fg:#1b1f24; --muted:#59636e; --line:#d0d7de; --accent:#0b57d0; --soft:#f6f8fa; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14181d; --fg:#e6edf3; --muted:#9aa4af; --line:#30363d; --accent:#6ea8ff; --soft:#1c2128; } }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, "Segoe UI", sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:16px; }
+  h1 { font-size:1.4rem; margin:0 0 4px; }
+  .note { color:var(--muted); font-size:.9rem; }
+  form { display:grid; gap:12px; margin:16px 0; }
+  label { display:grid; gap:4px; font-weight:600; }
+  input { font:inherit; padding:8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
+  #err { color:#b3261e; min-height:1.4em; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px,1fr)); gap:12px; }
+  .card { background:var(--soft); border:1px solid var(--line); border-radius:8px; padding:12px; }
+  .card h2 { font-size:1rem; margin:0 0 8px; }
+  dl { margin:0; display:grid; grid-template-columns:1fr auto; gap:4px 12px; }
+  dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; }
+  .wrap { overflow-x:auto; margin-top:16px; }
+  table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
+  th, td { border-bottom:1px solid var(--line); padding:4px 8px; text-align:right; white-space:nowrap; }
+  th:first-child, td:first-child { text-align:left; }
+  button { font:inherit; padding:6px 12px; border:1px solid var(--line); border-radius:6px; background:var(--soft); color:var(--fg); cursor:pointer; }
+  button[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); font-weight:600; }
+  footer { margin-top:24px; color:var(--muted); font-size:.85rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Зээлийн тооцоолуур</h1>
+  <p class="note">Аннуитет (тэнцүү төлбөр) ба тэнцүү үндсэн төлбөрийг харьцуулна. Таны оруулсан тоо энэ хуудсаас гадуур илгээгдэхгүй, хадгалагдахгүй.</p>
+  <form id="f" autocomplete="off">
+    <label>Зээлийн дүн (₮)<input id="p" type="number" min="1" step="any" value="10000000" inputmode="decimal"></label>
+    <label>Жилийн хүү (%)<input id="r" type="number" min="0" max="100" step="any" value="18" inputmode="decimal"></label>
+    <label>Хугацаа (сар, 1–120)<input id="n" type="number" min="1" max="120" step="1" value="12" inputmode="numeric"></label>
+  </form>
+  <div id="err" role="alert"></div>
+  <div class="grid">
+    <section class="card"><h2>Аннуитет</h2><dl id="a"></dl></section>
+    <section class="card"><h2>Тэнцүү үндсэн төлбөр</h2><dl id="e"></dl></section>
+  </div>
+  <div class="wrap">
+    <p><button id="ba" aria-pressed="true" type="button">Аннуитетын график</button>
+       <button id="be" aria-pressed="false" type="button">Тэнцүү үндсэн график</button></p>
+    <table>
+      <thead><tr><th>№</th><th>Төлбөр</th><th>Хүү</th><th>Үндсэн</th><th>Үлдэгдэл</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <footer>Энэ нь санхүүгийн зөвлөгөө биш. Тооцоо ойролцоо; хураамж, шимтгэл, даатгал, торгууль ороогүй. Хүү = жилийн хүү ÷ 12, үлдэгдэл дээр сар бүр. Бодит нөхцөлийг зээлдүүлэгчийн гэрээгээр баталгаажуулна.</footer>
+</main>
+<script id="calc">
+function validate(p, r, n) {
+  if (!(Number.isFinite(p) && p > 0)) return "Зээлийн дүн 0-ээс их байх ёстой";
+  if (!(Number.isFinite(r) && r >= 0 && r <= 1)) return "Хүү 0%–100% байх ёстой";
+  if (!(Number.isInteger(n) && n >= 1 && n <= 120)) return "Хугацаа 1–120 бүхэл сар байх ёстой";
+  return "";
+}
+function schedule(p, r, n, payAt) {
+  const i = r / 12; let bal = p, interest = 0; const rows = [];
+  for (let k = 1; k <= n; k++) {
+    const it = bal * i, pay = payAt(k, bal, it), pr = pay - it;
+    bal -= pr; interest += it;
+    rows.push({no: k, payment: pay, interest: it, principal: pr, balance: bal});
+  }
+  return {interest, rows};
+}
+function annuity(p, r, n) {
+  const i = r / 12, pay = i === 0 ? p / n : p * i / (1 - Math.pow(1 + i, -n));
+  const s = schedule(p, r, n, () => pay);
+  return {payment: pay, interest: s.interest, total: p + s.interest, rows: s.rows};
+}
+function equalPrincipal(p, r, n) {
+  const s = schedule(p, r, n, (k, bal, it) => p / n + it);
+  return {first: s.rows[0].payment, last: s.rows[n - 1].payment, interest: s.interest, total: p + s.interest, rows: s.rows};
+}
+</script>
+<script id="ui">
+(function () {
+  const $ = id => document.getElementById(id);
+  const fmt = x => Math.round(x).toLocaleString("en-US");
+  let which = "a", res = null;
+  function dl(el, pairs) {
+    el.replaceChildren();
+    for (const [k, v] of pairs) {
+      const dt = document.createElement("dt"), dd = document.createElement("dd");
+      dt.textContent = k; dd.textContent = v; el.append(dt, dd);
+    }
+  }
+  function drawRows() {
+    const tb = $("rows"); tb.replaceChildren();
+    if (!res) return;
+    for (const x of res[which].rows) {
+      const tr = document.createElement("tr");
+      for (const v of [x.no, fmt(x.payment), fmt(x.interest), fmt(x.principal), fmt(Math.max(x.balance, 0))]) {
+        const td = document.createElement("td"); td.textContent = v; tr.append(td);
+      }
+      tb.append(tr);
+    }
+  }
+  function run() {
+    const p = parseFloat($("p").value), r = parseFloat($("r").value) / 100, n = Number($("n").value);
+    const msg = validate(p, r, n);
+    $("err").textContent = msg;
+    if (msg) { res = null; dl($("a"), []); dl($("e"), []); drawRows(); return; }
+    const a = annuity(p, r, n), e = equalPrincipal(p, r, n);
+    res = {a, e};
+    dl($("a"), [["Сарын төлбөр", fmt(a.payment) + " ₮"], ["Нийт хүү", fmt(a.interest) + " ₮"], ["Нийт төлөх", fmt(a.total) + " ₮"]]);
+    dl($("e"), [["Эхний сар", fmt(e.first) + " ₮"], ["Сүүлийн сар", fmt(e.last) + " ₮"], ["Нийт хүү", fmt(e.interest) + " ₮"], ["Нийт төлөх", fmt(e.total) + " ₮"]]);
+    drawRows();
+  }
+  function pick(k) { which = k; $("ba").setAttribute("aria-pressed", k === "a"); $("be").setAttribute("aria-pressed", k === "e"); drawRows(); }
+  $("f").addEventListener("input", run);
+  $("ba").addEventListener("click", () => pick("a"));
+  $("be").addEventListener("click", () => pick("e"));
+  run();
+})();
+</script>
+</body>
+</html>
